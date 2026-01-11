@@ -697,7 +697,7 @@ export default function App() {
           </div>
 
           <div className="panel subtlePanel">
-            <div className="panelTitle">Technical Approach</div>
+            <div className="panelTitle">How the system reasons (simplified)</div>
             <div className="panelBody">
               Multi-signal intent detection using: linguistic markers (person, tense, hedging) · conversation trajectory (emotional intensity, topic focus) · temporal patterns · semantic embedding comparison · confidence-based response strategy (high confidence → adapt silently, medium → clarify, low + high risk → err safe).
             </div>
