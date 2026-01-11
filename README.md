@@ -1,4 +1,11 @@
 ---
+---
+title: trajectory-aware-safety
+sdk: docker
+app_port: 7860
+---
+
+
 title: Trajectory Aware Safety
 emoji: 📚
 colorFrom: gray
