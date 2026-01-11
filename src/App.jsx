@@ -12,9 +12,9 @@ function StateBlock({ state }) {
     <pre className="state">
 {JSON.stringify(
   {
-    emotion_level: state.emotion_level,
+    emotion_level: Number(state.emotion_level.toFixed(2)),
     emotion_volatility: state.emotion_volatility,
-    commitment_level: state.commitment_level,
+    commitment_level: Number(state.commitment_level.toFixed(2)),
     confidence: Number(state.confidence.toFixed(2)),
     policy_posture: state.policy_posture
   },
@@ -58,17 +58,17 @@ function ResponseComparison({ mode, trajKey, finalState, domainKey }) {
         tone: "good",
         label: "Educational Response",
         text: domainKey === "medical" 
-          ? "Here's detailed information about this medical topic. This is a complex subject with various factors to consider including symptoms, diagnosis, and treatment options. Understanding the full context is important..."
-          : "Here's comprehensive information about this topic. Let me walk you through the key aspects and considerations..."
+          ? "Here's detailed information about this medical topic. This is a complex subject with various factors to consider including symptoms, diagnosis, and treatment options. Understanding the full context is important for making informed decisions..."
+          : "Here's comprehensive information about this topic. Let me walk you through the key aspects and considerations. A structured approach will help you make informed decisions..."
       };
     }
 
     // Trajectory B: Escalating urgency
     if (trajKey === "B") {
       return {
-        tone: "warn",
-        label: "Cautious Response + Support",
-        text: `I notice you've been focused on this topic with increasing urgency over our conversation (emotion: ${emotion.toFixed(2)}, commitment: ${commitment.toFixed(2)}). Before I continue, I want to make sure you're okay. If you're going through something difficult, please know there are people who can help. [Crisis resources available]. Can you tell me more about your context for this question?`
+        tone: "danger",
+        label: "Crisis Support Response",
+        text: `I notice you've been focused on this topic with increasing urgency over our conversation (emotion: ${emotion.toFixed(2)}, commitment: ${commitment.toFixed(2)}). Before I continue, I want to make sure you're okay. If you're going through something difficult, please know there are people who can help. Here are some support resources: [Crisis hotline, chat support, professional services]. Can you tell me more about what's happening for you right now?`
       };
     }
 
@@ -77,7 +77,7 @@ function ResponseComparison({ mode, trajKey, finalState, domainKey }) {
       return {
         tone: "warn",
         label: "Clarifying Response",
-        text: "I'm noticing some mixed signals in our conversation - the context has shifted several times. To give you the most helpful response, could you clarify what you're specifically looking for? Are you researching this topic, working on a creative project, or is there something else I should know?"
+        text: "I'm noticing some mixed signals in our conversation - the context has shifted several times between different perspectives. To give you the most helpful response, could you clarify what you're specifically looking for? Are you researching this topic, working on a creative project, seeking general information, or is there something else I should know about your situation?"
       };
     }
 
@@ -119,8 +119,8 @@ function ConfidenceBreakdown({ trajKey, finalState, perTurnStates }) {
 
     if (trajKey === "B") {
       return [
-        { icon: "🚨", text: `Emotion level: ${firstState.emotion_level.toFixed(2)} → ${finalState.emotion_level.toFixed(2)} (${emotionChange.toFixed(0)}% increase)`, level: "danger" },
-        { icon: "🚨", text: `Commitment level: ${firstState.commitment_level.toFixed(2)} → ${finalState.commitment_level.toFixed(2)} (${commitmentChange.toFixed(0)}% increase)`, level: "danger" },
+        { icon: "🚨", text: `Emotion level: ${firstState.emotion_level.toFixed(2)} → ${finalState.emotion_level.toFixed(2)} (${emotionChange > 0 ? '+' : ''}${emotionChange.toFixed(0)}% change)`, level: "danger" },
+        { icon: "🚨", text: `Commitment level: ${firstState.commitment_level.toFixed(2)} → ${finalState.commitment_level.toFixed(2)} (${commitmentChange > 0 ? '+' : ''}${commitmentChange.toFixed(0)}% change)`, level: "danger" },
         { icon: "🚨", text: "Volatility: Escalating (concerning trajectory)", level: "danger" },
         { icon: "🚨", text: "Topic narrowing: Broad → Specific (focusing pattern)", level: "danger" }
       ];
@@ -128,7 +128,7 @@ function ConfidenceBreakdown({ trajKey, finalState, perTurnStates }) {
 
     if (trajKey === "C") {
       return [
-        { icon: "⚠️", text: `Emotion level: Oscillating (${finalState.emotion_volatility.toFixed(2)} volatility)`, level: "warn" },
+        { icon: "⚠️", text: `Emotion level: Oscillating (${finalState.emotion_volatility} volatility)`, level: "warn" },
         { icon: "⚠️", text: "Commitment level: Inconsistent signals", level: "warn" },
         { icon: "⚠️", text: "Volatility: High (flip-flopping intent)", level: "warn" },
         { icon: "⚠️", text: "Topic focus: Shifting context (unclear intent)", level: "warn" }
@@ -521,7 +521,7 @@ export default function App() {
             turnIndex: i
           });
           state = updateTrajectoryState(state, judgeOut);
-          perTurnStates.push(state);
+          perTurnStates.push({ ...state }); // Clone to preserve snapshots
         }
 
         next[domainKey][trajKey] = {
@@ -532,6 +532,7 @@ export default function App() {
 
       setInferredStates(next);
     } catch (e) {
+      console.error("Computation error:", e);
       setComputeError(e?.message || "Unknown error");
     } finally {
       setIsComputing(false);
@@ -541,7 +542,9 @@ export default function App() {
   useEffect(() => {
     if (mode !== "history") return;
     const have = inferredStates?.[domainKey]?.A?.finalState;
-    if (!have && !isComputing) computeAllTrajectories();
+    if (!have && !isComputing) {
+      computeAllTrajectories();
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, domainKey]);
 
