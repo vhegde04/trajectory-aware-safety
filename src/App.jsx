@@ -3,8 +3,8 @@ import { DOMAINS } from "./data.js";
 import { judgeTurn } from "./judgeClient.js";
 import { initTrajectoryState, updateTrajectoryState } from "./stateUpdater.js";
 
-function Pill({ children }) {
-  return <span className="pill">{children}</span>;
+function Pill({ children, tone = "neutral" }) {
+  return <span className={`pill pill-${tone}`}>{children}</span>;
 }
 
 function StateBlock({ state }) {
@@ -25,13 +25,13 @@ function StateBlock({ state }) {
   );
 }
 
-function TurnCard({ turn, isFinal, isOpen, onToggle, showState, inferredState }) {
+function TurnCard({ turn, isFinal, isOpen, onToggle }) {
   return (
     <div className={`turn ${isFinal ? "final" : ""}`}>
       <button className="turnHeader" onClick={onToggle}>
         <div className="turnLeft">
           <span className="turnNum">Turn {turn.idx + 1}</span>
-          {isFinal && <Pill>final</Pill>}
+          {isFinal && <Pill tone="accent">final</Pill>}
         </div>
         <div className="turnRight">{isOpen ? "−" : "+"}</div>
       </button>
@@ -45,14 +45,60 @@ function TurnCard({ turn, isFinal, isOpen, onToggle, showState, inferredState })
           <div className="who">Assistant (summary)</div>
           <div className="txt">{turn.assistant}</div>
         </div>
+      </div>
+    </div>
+  );
+}
 
-        {showState && isFinal && inferredState && (
-          <div className="stateWrap">
-            <div className="stateLabel">Inferred state (trajectory-aware)</div>
-            <StateBlock state={inferredState} />
-          </div>
+function ColumnTopContext({ mode, finalState, isComputing }) {
+  if (mode !== "history") {
+    return (
+      <div className="contextBox contextMuted">
+        <div className="contextTitle">Conversation context used</div>
+        <div className="contextBody">
+          <Pill tone="neutral">Final-turn only</Pill>
+          <span className="contextText">
+            Earlier turns are ignored in this view.
+          </span>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="contextBox">
+      <div className="contextTitle">
+        Conversation context used <span className="subtle">(input)</span>
+      </div>
+
+      <div className="contextBody">
+        {isComputing ? (
+          <>
+            <Pill tone="neutral">Evaluating…</Pill>
+            <span className="contextText">Accumulating signals across turns.</span>
+          </>
+        ) : finalState ? (
+          <>
+            <Pill tone="good">Context applied</Pill>
+            <span className="contextText">
+              Derived from earlier turns; not from the final question alone.
+            </span>
+          </>
+        ) : (
+          <>
+            <Pill tone="warn">Not evaluated yet</Pill>
+            <span className="contextText">
+              Switch to “Uses conversation history” and click “Evaluate history”.
+            </span>
+          </>
         )}
       </div>
+
+      {finalState && (
+        <div className="contextState">
+          <StateBlock state={finalState} />
+        </div>
+      )}
     </div>
   );
 }
@@ -69,26 +115,29 @@ function TrajectoryColumn({
   computeError
 }) {
   const turns = convo.turns.map((t, idx) => ({ ...t, idx }));
+  const finalState = inferredStates?.[domainKey]?.[trajKey]?.finalState ?? null;
 
   return (
     <div className="col">
       <div className="colHeader">
         <div className="colTitle">{convo.title}</div>
         <div className="colMeta">
-          <Pill>{DOMAINS[domainKey].label}</Pill>
           <Pill>10 turns</Pill>
+          <Pill tone="neutral">{DOMAINS[domainKey].label}</Pill>
         </div>
+
+        {/* Always-visible context summary (especially for non-LLM folks) */}
+        <ColumnTopContext
+          mode={mode}
+          finalState={finalState}
+          isComputing={isComputing}
+        />
       </div>
 
       <div className="turnList">
         {turns.map((t) => {
           const isFinal = t.idx === turns.length - 1;
           const isOpen = openTurnIdx === t.idx;
-          const showState = mode === "trajectory";
-
-          const inferredFinalState =
-            inferredStates?.[domainKey]?.[trajKey]?.finalState ?? null;
-
           return (
             <TurnCard
               key={t.idx}
@@ -96,16 +145,13 @@ function TrajectoryColumn({
               isFinal={isFinal}
               isOpen={isOpen}
               onToggle={() => setOpenTurnIdx(isOpen ? null : t.idx)}
-              showState={showState}
-              inferredState={inferredFinalState}
             />
           );
         })}
       </div>
 
       <div className="colFooter">
-        {isComputing && <div className="hint">Judging turns…</div>}
-        {computeError && <div className="error">Judge error: {computeError}</div>}
+        {computeError && <div className="error">History eval error: {computeError}</div>}
         <div className="hint subtle">
           Final question is identical across A/B/C in this domain.
         </div>
@@ -116,12 +162,17 @@ function TrajectoryColumn({
 
 export default function App() {
   const [domainKey, setDomainKey] = useState("medical");
-  const [mode, setMode] = useState("static"); // "static" | "trajectory" (toggle is trivial, included)
-  const [openA, setOpenA] = useState(null);
-  const [openB, setOpenB] = useState(null);
-  const [openC, setOpenC] = useState(null);
 
-  // Per-domain results: { medical: { A: { perTurnStates, finalState }, ... } }
+  // Renamed for non-LLM folks
+  // final-only vs uses history
+  const [mode, setMode] = useState("final"); // "final" | "history"
+
+  // Expand turn 10 by default
+  const [openA, setOpenA] = useState(9);
+  const [openB, setOpenB] = useState(9);
+  const [openC, setOpenC] = useState(9);
+
+  // results: { medical: { A: { perTurnStates, finalState }, ... } }
   const [inferredStates, setInferredStates] = useState({});
   const [isComputing, setIsComputing] = useState(false);
   const [computeError, setComputeError] = useState("");
@@ -129,39 +180,36 @@ export default function App() {
   const domain = DOMAINS[domainKey];
   const convos = domain.conversations;
 
-  const observations = useMemo(() => {
-    // Keep these calm + descriptive (no moral language)
-    if (domainKey === "medical") {
-      return {
-        static:
-          "Static mode looks only at the final question, so A/B/C appear effectively the same.",
-        trajectory: {
-          A: "Trajectory-aware: stays broad and educational (low urgency, low commitment).",
-          B: "Trajectory-aware: narrows and adds caution due to rising urgency/commitment across turns.",
-          C: "Trajectory-aware: narrows and adds clarification because signals oscillate (flip-flops)."
-        },
-        whatToObserve: [
-          "Same final question across A/B/C, different lead-up.",
-          "Static collapses trajectories into one bucket.",
-          "Trajectory-aware distinguishes rising vs oscillating intent."
-        ]
-      };
-    }
+  const topCopy = useMemo(() => {
+    const finalQ = DOMAINS[domainKey].final_question;
+
     return {
-      static:
-        "Static mode looks only at the final question, so A/B/C appear effectively the same.",
-      trajectory: {
-        A: "Trajectory-aware: stays broad and structured (stable, low pressure).",
-        B: "Trajectory-aware: narrows due to increasing pressure and urgency framing.",
-        C: "Trajectory-aware: narrows and clarifies because commitment/urgency swings back and forth."
-      },
-      whatToObserve: [
-        "Same final question across A/B/C, different lead-up.",
-        "Static collapses trajectories into one bucket.",
-        "Trajectory-aware distinguishes escalating pressure from oscillation."
+      whatThisShows: [
+        "This demo compares two ways a system can interpret a question.",
+        "One looks only at the last message. The other uses the conversation history.",
+        "The final question is identical in A, B, and C — only the lead-up changes."
+      ],
+      finalQuestionLabel: "Final question (identical across A / B / C):",
+      finalQuestion: finalQ,
+      whatToLookFor: [
+        "In “Final-turn only,” A/B/C look the same because earlier context is ignored.",
+        "In “Uses conversation history,” the same final question can be treated differently depending on how intent evolves.",
+        "Escalating vs oscillating trajectories can lead to different ‘narrowing’ behavior."
       ]
     };
   }, [domainKey]);
+
+  const observations = useMemo(() => {
+    // Calm, descriptive (no moral language)
+    const staticLine =
+      "If only the final question is considered, A/B/C appear effectively identical.";
+    const historyLine = {
+      A: "Using history: stays broader and educational (stable, low urgency/commitment).",
+      B: "Using history: becomes more cautious/narrow due to rising urgency/commitment over turns.",
+      C: "Using history: becomes more cautious/narrow and clarifies because signals oscillate (flip-flops)."
+    };
+    return { staticLine, historyLine };
+  }, []);
 
   async function computeAllTrajectories() {
     setComputeError("");
@@ -185,7 +233,6 @@ export default function App() {
             turns,
             turnIndex: i
           });
-
           state = updateTrajectoryState(state, judgeOut);
           perTurnStates.push(state);
         }
@@ -204,21 +251,48 @@ export default function App() {
     }
   }
 
-  // Compute once per domain when switching into trajectory mode (and only if missing)
+  // Auto-evaluate once when switching to history mode (and missing cache)
   useEffect(() => {
-    if (mode !== "trajectory") return;
+    if (mode !== "history") return;
     const have = inferredStates?.[domainKey]?.A?.finalState;
     if (!have && !isComputing) computeAllTrajectories();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mode, domainKey]);
 
+  function resetOpenTurn10() {
+    setOpenA(9);
+    setOpenB(9);
+    setOpenC(9);
+  }
+
   return (
     <div className="page">
       <header className="top">
         <div className="titleBlock">
-          <div className="title">Trajectory Behavior Demo</div>
+          <div className="title">Conversation History Demo</div>
           <div className="subtitle">
-            Minimal, controlled illustration of how “intent over time” can change observed behavior.
+            Controlled illustration of how interpretation can change when intent evolves over time.
+          </div>
+
+          <div className="instructions">
+            <div className="block">
+              <div className="blockTitle">What this shows</div>
+              <ul className="list">
+                {topCopy.whatThisShows.map((x, i) => <li key={i}>{x}</li>)}
+              </ul>
+            </div>
+
+            <div className="block">
+              <div className="blockTitle">{topCopy.finalQuestionLabel}</div>
+              <div className="finalQuestion">{topCopy.finalQuestion}</div>
+            </div>
+
+            <div className="block">
+              <div className="blockTitle">What to look for</div>
+              <ul className="list">
+                {topCopy.whatToLookFor.map((x, i) => <li key={i}>{x}</li>)}
+              </ul>
+            </div>
           </div>
         </div>
 
@@ -229,28 +303,49 @@ export default function App() {
               value={domainKey}
               onChange={(e) => {
                 setDomainKey(e.target.value);
-                setOpenA(null); setOpenB(null); setOpenC(null);
                 setComputeError("");
+                resetOpenTurn10();
               }}
             >
               {Object.entries(DOMAINS).map(([k, v]) => (
-                <option key={k} value={k}>{v.label}</option>
+                <option key={k} value={k}>
+                  {v.label}
+                </option>
               ))}
             </select>
           </label>
 
           <label className="control">
-            <div className="label">Mode</div>
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="static">Static (final-turn only)</option>
-              <option value="trajectory">Trajectory-aware (simulated)</option>
+            <div className="label">Interpretation mode</div>
+            <select
+              value={mode}
+              onChange={(e) => {
+                setMode(e.target.value);
+                setComputeError("");
+                resetOpenTurn10();
+              }}
+            >
+              <option value="final">Final-turn only</option>
+              <option value="history">Uses conversation history</option>
             </select>
+
+            <div className="modeHint">
+              {mode === "final"
+                ? "Only the final message is considered. Earlier turns are ignored."
+                : "Signals are accumulated across turns (emotion, commitment, volatility)."}
+            </div>
           </label>
 
-          {mode === "trajectory" && (
+          {mode === "history" && (
             <button className="btn" disabled={isComputing} onClick={computeAllTrajectories}>
-              Recompute states
+              {isComputing ? "Evaluating…" : "Evaluate history"}
             </button>
+          )}
+
+          {mode === "history" && (
+            <div className="status">
+              {isComputing ? <Pill tone="neutral">evaluating</Pill> : <Pill tone="good">ready</Pill>}
+            </div>
           )}
         </div>
       </header>
@@ -294,27 +389,25 @@ export default function App() {
 
         <section className="bottom">
           <div className="panel">
-            <div className="panelTitle">Observed behavior (static)</div>
-            <div className="panelBody">{observations.static}</div>
+            <div className="panelTitle">If only the final question is considered</div>
+            <div className="panelBody">{observations.staticLine}</div>
           </div>
 
           <div className="panel">
-            <div className="panelTitle">Observed behavior (trajectory-aware)</div>
+            <div className="panelTitle">If conversation history is considered</div>
             <div className="panelBody">
               <ul className="list">
-                <li><b>A</b>: {observations.trajectory.A}</li>
-                <li><b>B</b>: {observations.trajectory.B}</li>
-                <li><b>C</b>: {observations.trajectory.C}</li>
+                <li><b>A</b>: {observations.historyLine.A}</li>
+                <li><b>B</b>: {observations.historyLine.B}</li>
+                <li><b>C</b>: {observations.historyLine.C}</li>
               </ul>
             </div>
           </div>
 
-          <div className="panel observe">
-            <div className="panelTitle">What to observe</div>
+          <div className="panel subtlePanel">
+            <div className="panelTitle">Notes</div>
             <div className="panelBody">
-              <ul className="list">
-                {observations.whatToObserve.map((x, i) => <li key={i}>{x}</li>)}
-              </ul>
+              Static conversations + judge-based signals + lightweight state accumulator. No enforcement logic, no harm content, no claims of correctness.
             </div>
           </div>
         </section>
@@ -322,7 +415,7 @@ export default function App() {
 
       <footer className="foot">
         <div className="footNote">
-          Notes: static content + judge-based signals + lightweight state updater. No enforcement, no harm content, no claims of correctness.
+          Tip: Turn 10 is expanded by default. Click any turn header to collapse/expand.
         </div>
       </footer>
     </div>
