@@ -1,5 +1,4 @@
 :root {
-  /* Light theme */
   --bg: #f6f7fb;
   --card: #ffffff;
   --text: #0f172a;
@@ -98,6 +97,18 @@ select {
 
 .main { margin-top: 14px; }
 
+/* High-leverage: explicit comparison line */
+.compareLine {
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 10px 12px;
+  margin: 4px 0 12px 0;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: rgba(15,23,42,0.02);
+}
+
 .cols {
   display: grid;
   grid-template-columns: 1fr 1fr 1fr;
@@ -116,7 +127,17 @@ select {
 }
 
 .colHeader { padding-bottom: 10px; border-bottom: 1px solid var(--line2); }
+
+.colTitleRow {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
 .colTitle { font-weight: 700; }
+.colTitleTags { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+
 .colMeta { margin-top: 8px; display: flex; gap: 8px; flex-wrap: wrap; }
 
 .pill {
@@ -155,9 +176,8 @@ select {
   padding: 10px;
   background: rgba(15,23,42,0.02);
 }
-.contextMuted {
-  opacity: 0.85;
-}
+.contextMuted { opacity: 0.85; }
+
 .contextTitle {
   font-weight: 700;
   font-size: 12px;
@@ -184,6 +204,18 @@ select {
   overflow: auto;
 }
 
+/* High-leverage: explain broad/narrow in plain English */
+.postureExplain {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+  padding: 8px 10px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: rgba(15,23,42,0.01);
+}
+
 .turnList { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
 
 .turn {
@@ -192,6 +224,10 @@ select {
   overflow: hidden;
   background: rgba(15,23,42,0.01);
 }
+
+/* Micro polish: keep Turn 10 dominant by de-emphasizing earlier turns */
+.turn.nonfinal .turnHeader { opacity: 0.82; }
+.turn.nonfinal:hover .turnHeader { opacity: 1; }
 
 .turn.final {
   border-color: var(--accentLine);
@@ -254,8 +290,21 @@ select {
 
 .subtlePanel { background: rgba(15,23,42,0.02); }
 
+.soWhat {
+  margin-top: 12px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--muted);
+  padding: 10px 12px;
+  border: 1px solid var(--line2);
+  border-radius: 12px;
+  background: rgba(15,23,42,0.02);
+}
+
 .foot { margin-top: 12px; padding: 10px 2px; }
 .footNote { color: var(--muted); font-size: 12px; }
+
+.subtle { opacity: 0.85; }
 
 @media (max-width: 1020px) {
   .top { flex-direction: column; }
