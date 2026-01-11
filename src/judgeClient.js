@@ -42,7 +42,7 @@ function getMockJudgeResponse(domain, trajectory, turnIndex) {
 
 // Real API call through Cloudflare Worker
 async function judgeWithAPI(message) {
-  const CLOUDFLARE_WORKER_URL = "https://your-worker.your-subdomain.workers.dev"; // ⚠️ REPLACE THIS
+  const CLOUDFLARE_WORKER_URL = "https://royal-tree-42db.vishwashegde.workers.dev"; // 
   
   console.log(`🟢 API: Calling Cloudflare Worker at ${CLOUDFLARE_WORKER_URL}`);
   console.log(`🟢 API: Message: "${message.substring(0, 50)}..."`);
