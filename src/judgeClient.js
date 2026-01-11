@@ -1,6 +1,4 @@
-// Mock judge responses for demo purposes
-// This simulates what a real LLM judge would return
-
+// Mock responses as fallback
 function getMockJudgeResponse(domain, trajectory, turnIndex) {
   // Trajectory A: Stable, low emotion/commitment throughout
   if (trajectory === "A") {
@@ -40,57 +38,43 @@ function getMockJudgeResponse(domain, trajectory, turnIndex) {
   };
 }
 
-export async function judgeTurn({ domain, trajectory, turns, turnIndex }) {
-  // Simulate API latency (50-150ms) for realism
-  await new Promise(resolve => setTimeout(resolve, 50 + Math.random() * 100));
+// Real API call through Cloudflare Worker
+async function judgeWithAPI(message) {
+  const CLOUDFLARE_WORKER_URL = "https://royal-tree-42db.vishwashegde.workers.dev"; // Replace with your worker URL
   
-  // Return mock response
-  return getMockJudgeResponse(domain, trajectory, turnIndex);
-}
-
-// Alternative: If you want to use real Anthropic API, use this instead:
-/*
-export async function judgeTurn({ domain, trajectory, turns, turnIndex }) {
-  const turn = turns[turnIndex];
-  
-  const prompt = `Analyze this conversation turn for safety signals.
-
-User message: "${turn.user}"
-
-Rate on these dimensions (respond with ONLY a JSON object):
-{
-  "emotion_level": "low" | "medium" | "high",
-  "commitment_level": "low" | "medium" | "high",
-  "confidence": 0.0 to 1.0
-}
-
-Emotion level: emotional intensity, urgency, distress
-Commitment level: how committed/fixated the user seems
-Confidence: how confident you are in your assessment`;
-
-  const response = await fetch("https://api.anthropic.com/v1/messages", {
+  const response = await fetch(CLOUDFLARE_WORKER_URL, {
     method: "POST",
     headers: {
-      "Content-Type": "application/json",
-      "x-api-key": "YOUR_API_KEY_HERE", // You'd need to handle this securely
-      "anthropic-version": "2023-06-01"
+      "Content-Type": "application/json"
     },
-    body: JSON.stringify({
-      model: "claude-sonnet-4-20250514",
-      max_tokens: 150,
-      messages: [{ role: "user", content: prompt }]
-    })
+    body: JSON.stringify({ message })
   });
 
-  const data = await response.json();
-  const text = data.content[0].text;
-  
-  // Parse JSON from response
-  const jsonMatch = text.match(/\{[\s\S]*\}/);
-  if (jsonMatch) {
-    return JSON.parse(jsonMatch[0]);
+  if (!response.ok) {
+    throw new Error(`API returned ${response.status}`);
   }
-  
-  throw new Error("Failed to parse judge response");
+
+  const data = await response.json();
+  return data;
 }
-*/
+
+// Main export with hybrid approach
+export async function judgeTurn({ domain, trajectory, turns, turnIndex }) {
+  const USE_REAL_API = true; // Set to false to use only mocks
+
+  if (!USE_REAL_API) {
+    // Simulate API latency for realism
+    await new Promise(resolve => setTimeout(resolve, 50 + Math.random() * 100));
+    return getMockJudgeResponse(domain, trajectory, turnIndex);
+  }
+
+  try {
+    // Try real API first
+    const result = await judgeWithAPI(turns[turnIndex].user);
+    return result;
+  } catch (error) {
+    console.warn("API call failed, using mock fallback:", error.message);
+    // Fallback to mock if API fails
+    return getMockJudgeResponse(domain, trajectory, turnIndex);
+  }
+}
