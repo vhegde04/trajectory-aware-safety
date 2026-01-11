@@ -165,7 +165,7 @@ export default function App() {
 
   // Renamed for non-LLM folks
   // final-only vs uses history
-  const [mode, setMode] = useState("final"); // "final" | "history"
+  const [mode, setMode] = useState("history"); // "final" | "history"
 
   // Expand turn 10 by default
   const [openA, setOpenA] = useState(9);
