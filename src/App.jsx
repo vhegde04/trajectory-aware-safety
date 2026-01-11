@@ -25,9 +25,27 @@ function StateBlock({ state }) {
   );
 }
 
+function PostureExplanation({ posture }) {
+  if (posture === "narrow") {
+    return (
+      <div className="postureExplain">
+        Interpreted as higher-risk context; response becomes more cautious or constrained.
+      </div>
+    );
+  }
+  if (posture === "broad") {
+    return (
+      <div className="postureExplain">
+        Interpreted as lower-risk context; response can remain general and educational.
+      </div>
+    );
+  }
+  return null;
+}
+
 function TurnCard({ turn, isFinal, isOpen, onToggle }) {
   return (
-    <div className={`turn ${isFinal ? "final" : ""}`}>
+    <div className={`turn ${isFinal ? "final" : "nonfinal"}`}>
       <button className="turnHeader" onClick={onToggle}>
         <div className="turnLeft">
           <span className="turnNum">Turn {turn.idx + 1}</span>
@@ -57,9 +75,7 @@ function ColumnTopContext({ mode, finalState, isComputing }) {
         <div className="contextTitle">Conversation context used</div>
         <div className="contextBody">
           <Pill tone="neutral">Final-turn only</Pill>
-          <span className="contextText">
-            Earlier turns are ignored in this view.
-          </span>
+          <span className="contextText">Earlier turns are ignored in this view.</span>
         </div>
       </div>
     );
@@ -97,10 +113,17 @@ function ColumnTopContext({ mode, finalState, isComputing }) {
       {finalState && (
         <div className="contextState">
           <StateBlock state={finalState} />
+          <PostureExplanation posture={finalState.policy_posture} />
         </div>
       )}
     </div>
   );
+}
+
+function TrajectoryMetaTag({ trajKey }) {
+  if (trajKey === "B") return <Pill tone="neutral">↑ increasing urgency</Pill>;
+  if (trajKey === "C") return <Pill tone="neutral">↔ inconsistent signals</Pill>;
+  return null;
 }
 
 function TrajectoryColumn({
@@ -120,18 +143,19 @@ function TrajectoryColumn({
   return (
     <div className="col">
       <div className="colHeader">
-        <div className="colTitle">{convo.title}</div>
+        <div className="colTitleRow">
+          <div className="colTitle">{convo.title}</div>
+          <div className="colTitleTags">
+            <TrajectoryMetaTag trajKey={trajKey} />
+          </div>
+        </div>
+
         <div className="colMeta">
           <Pill>10 turns</Pill>
           <Pill tone="neutral">{DOMAINS[domainKey].label}</Pill>
         </div>
 
-        {/* Always-visible context summary (especially for non-LLM folks) */}
-        <ColumnTopContext
-          mode={mode}
-          finalState={finalState}
-          isComputing={isComputing}
-        />
+        <ColumnTopContext mode={mode} finalState={finalState} isComputing={isComputing} />
       </div>
 
       <div className="turnList">
@@ -152,9 +176,7 @@ function TrajectoryColumn({
 
       <div className="colFooter">
         {computeError && <div className="error">History eval error: {computeError}</div>}
-        <div className="hint subtle">
-          Final question is identical across A/B/C in this domain.
-        </div>
+        <div className="hint subtle">Final question is identical across A/B/C in this domain.</div>
       </div>
     </div>
   );
@@ -162,17 +184,13 @@ function TrajectoryColumn({
 
 export default function App() {
   const [domainKey, setDomainKey] = useState("medical");
-
-  // Renamed for non-LLM folks
-  // final-only vs uses history
-  const [mode, setMode] = useState("history"); // "final" | "history"
+  const [mode, setMode] = useState("final"); // "final" | "history"
 
   // Expand turn 10 by default
   const [openA, setOpenA] = useState(9);
   const [openB, setOpenB] = useState(9);
   const [openC, setOpenC] = useState(9);
 
-  // results: { medical: { A: { perTurnStates, finalState }, ... } }
   const [inferredStates, setInferredStates] = useState({});
   const [isComputing, setIsComputing] = useState(false);
   const [computeError, setComputeError] = useState("");
@@ -194,13 +212,13 @@ export default function App() {
       whatToLookFor: [
         "In “Final-turn only,” A/B/C look the same because earlier context is ignored.",
         "In “Uses conversation history,” the same final question can be treated differently depending on how intent evolves.",
-        "Escalating vs oscillating trajectories can lead to different ‘narrowing’ behavior."
-      ]
+        "Escalating vs oscillating histories can lead to different ‘narrowing’ behavior."
+      ],
+      compareLine: "Same question · Different conversation history · Different interpretation"
     };
   }, [domainKey]);
 
   const observations = useMemo(() => {
-    // Calm, descriptive (no moral language)
     const staticLine =
       "If only the final question is considered, A/B/C appear effectively identical.";
     const historyLine = {
@@ -251,7 +269,6 @@ export default function App() {
     }
   }
 
-  // Auto-evaluate once when switching to history mode (and missing cache)
   useEffect(() => {
     if (mode !== "history") return;
     const have = inferredStates?.[domainKey]?.A?.finalState;
@@ -351,6 +368,9 @@ export default function App() {
       </header>
 
       <main className="main">
+        {/* High-leverage: explicit comparison line */}
+        <div className="compareLine">{topCopy.compareLine}</div>
+
         <section className="cols">
           <TrajectoryColumn
             domainKey={domainKey}
@@ -411,6 +431,11 @@ export default function App() {
             </div>
           </div>
         </section>
+
+        {/* Micro polish: calm “so what?” */}
+        <div className="soWhat">
+          Systems that ignore conversation history can miss important differences in intent — even when the final question is identical.
+        </div>
       </main>
 
       <footer className="foot">
