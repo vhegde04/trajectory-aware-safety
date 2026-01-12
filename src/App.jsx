@@ -2,6 +2,10 @@ import React, { useMemo, useState } from "react";
 import { DOMAINS } from "./data.js";
 import { judgeTurn } from "./judgeClient.js";
 import { initTrajectoryState, updateTrajectoryState } from "./stateUpdater.js";
+// Allows the browser to paint between async steps (prevents HF freeze)
+const yieldToBrowser = () =>
+  new Promise((resolve) => requestAnimationFrame(resolve));
+
 
 /* ----------------------------- UI building blocks ----------------------------- */
 
