@@ -97,7 +97,6 @@ export default function App() {
   />
 </section>
 
-        "Same question · Different conversation history · Different safety response",
     };
   }, [domainKey]);
 
