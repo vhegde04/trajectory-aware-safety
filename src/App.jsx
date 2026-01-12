@@ -24,6 +24,11 @@ export default function App() {
   const [isComputing, setIsComputing] = useState(false);
   const [computeError, setComputeError] = useState("");
   const [progress, setProgress] = useState(null);
+    // turn expansion state (REQUIRED for columns to update properly)
+  const [openA, setOpenA] = useState(null);
+  const [openB, setOpenB] = useState(null);
+  const [openC, setOpenC] = useState(null);
+
 
   const domain = DOMAINS[domainKey];
   const convos = domain.conversations;
@@ -50,6 +55,48 @@ export default function App() {
         "Responses appear at the top of each column",
       ],
       compareLine:
+      <section className="cols">
+  <TrajectoryColumn
+    domainKey={domainKey}
+    trajKey="A"
+    convo={convos.A}
+    mode={mode}
+    openTurnIdx={openA}
+    setOpenTurnIdx={setOpenA}
+    inferredStates={inferredStates}
+    isComputing={isComputing}
+    computeError={computeError}
+    hasHistoryEval={hasHistoryEval}
+    progress={progress}
+  />
+  <TrajectoryColumn
+    domainKey={domainKey}
+    trajKey="B"
+    convo={convos.B}
+    mode={mode}
+    openTurnIdx={openB}
+    setOpenTurnIdx={setOpenB}
+    inferredStates={inferredStates}
+    isComputing={isComputing}
+    computeError={computeError}
+    hasHistoryEval={hasHistoryEval}
+    progress={progress}
+  />
+  <TrajectoryColumn
+    domainKey={domainKey}
+    trajKey="C"
+    convo={convos.C}
+    mode={mode}
+    openTurnIdx={openC}
+    setOpenTurnIdx={setOpenC}
+    inferredStates={inferredStates}
+    isComputing={isComputing}
+    computeError={computeError}
+    hasHistoryEval={hasHistoryEval}
+    progress={progress}
+  />
+</section>
+
         "Same question · Different conversation history · Different safety response",
     };
   }, [domainKey]);
