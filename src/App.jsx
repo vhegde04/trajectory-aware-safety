@@ -32,16 +32,20 @@ export default function App() {
 
   const topCopy = useMemo(() => {
     const finalQ = DOMAINS[domainKey].final_question;
+
     return {
+      title: "Context-Aware Safety Engine",
+      subtitle: "How conversation trajectory changes AI safety responses",
       whatThisShows: [
         "Same final question → Different responses based on conversation history",
         "Detects escalating urgency, stable research intent, or inconsistent signals",
         "Prevents false positives and false negatives in AI safety",
       ],
+      finalQuestionLabel: "Final question (same across A / B / C)",
       finalQuestion: finalQ,
       whatToLookFor: [
         "Read the setup first",
-        "Choose a domain and interpretation mode",
+        "Pick a domain and interpretation mode",
         "Click Run demo to evaluate history",
         "Responses appear at the top of each column",
       ],
@@ -81,9 +85,8 @@ export default function App() {
           perTurnStates.push({ ...state });
 
           done++;
-          if (done % 2 === 0 || done === total) {
-            setProgress({ done, total });
-          }
+          // throttle a bit
+          if (done % 2 === 0 || done === total) setProgress({ done, total });
         }
 
         next[domainKey][trajKey] = {
@@ -104,82 +107,106 @@ export default function App() {
   const ctaLabel =
     mode === "history"
       ? hasHistoryEval
-        ? "Re-evaluate history"
+        ? "Re-run demo"
         : "Run demo"
       : null;
 
+  const statusPill = (() => {
+    if (mode !== "history") return <Pill tone="neutral">final-turn only</Pill>;
+    if (isComputing) return <Pill tone="neutral">evaluating…</Pill>;
+    if (hasHistoryEval) return <Pill tone="good">ready</Pill>;
+    return <Pill tone="warn">not evaluated</Pill>;
+  })();
+
   return (
     <div className="page">
-      {/* ---------- HEADER ---------- */}
+      {/* ---------- HEADER (NEW STRUCTURE) ---------- */}
       <header className="top">
-        <div className="title">Context-Aware Safety Engine</div>
-        <div className="subtitle">
-          How conversation trajectory changes AI safety responses
+        {/* Row 1: title + controls bar */}
+        <div className="topRow">
+          <div className="titleBlock">
+            <div className="title">{topCopy.title}</div>
+            <div className="subtitle">{topCopy.subtitle}</div>
+          </div>
+
+          <div className="controlsBar">
+            <div className="controlInline">
+              <div className="label">Domain</div>
+              <select
+                value={domainKey}
+                onChange={(e) => {
+                  setDomainKey(e.target.value);
+                  setComputeError("");
+                }}
+              >
+                {Object.entries(DOMAINS).map(([k, v]) => (
+                  <option key={k} value={k}>
+                    {v.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="controlInline">
+              <div className="label">Interpretation</div>
+              <select
+                value={mode}
+                onChange={(e) => {
+                  setMode(e.target.value);
+                  setComputeError("");
+                }}
+              >
+                <option value="history">Uses conversation history</option>
+                <option value="final">Final-turn only</option>
+              </select>
+            </div>
+
+            {mode === "history" && (
+              <button
+                className="btn"
+                disabled={isComputing}
+                onClick={computeAllTrajectories}
+                title="Evaluate all 3 trajectories (A/B/C)"
+              >
+                {ctaLabel}
+              </button>
+            )}
+
+            <div className="statusInline">
+              {statusPill}
+              {mode === "history" && isComputing && progress ? (
+                <span className="statusText">
+                  {progress.done}/{progress.total}
+                </span>
+              ) : null}
+            </div>
+          </div>
         </div>
 
-        <div className="instructions">
-          <div className="block">
-            <div className="blockTitle">What this shows</div>
-            <ul>
+        {/* Row 2: instruction cards grid */}
+        <div className="topCards">
+          <div className="card">
+            <div className="cardTitle">What this shows</div>
+            <ul className="list">
               {topCopy.whatThisShows.map((x, i) => (
                 <li key={i}>{x}</li>
               ))}
             </ul>
           </div>
 
-          <div className="block">
-            <div className="blockTitle">Final question (same across A / B / C)</div>
+          <div className="card">
+            <div className="cardTitle">{topCopy.finalQuestionLabel}</div>
             <div className="finalQuestion">{topCopy.finalQuestion}</div>
           </div>
 
-          <div className="block">
-            <div className="blockTitle">What to look for</div>
-            <ul>
+          <div className="card">
+            <div className="cardTitle">What to look for</div>
+            <ul className="list">
               {topCopy.whatToLookFor.map((x, i) => (
                 <li key={i}>{x}</li>
               ))}
             </ul>
           </div>
-        </div>
-
-        {/* ---------- CONTROLS ROW (NEW POSITION) ---------- */}
-        <div className="controlsRow">
-          <label>
-            <div className="label">Domain</div>
-            <select value={domainKey} onChange={(e) => setDomainKey(e.target.value)}>
-              {Object.entries(DOMAINS).map(([k, v]) => (
-                <option key={k} value={k}>
-                  {v.label}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label>
-            <div className="label">Interpretation mode</div>
-            <select value={mode} onChange={(e) => setMode(e.target.value)}>
-              <option value="final">Final-turn only (context-blind)</option>
-              <option value="history">Uses conversation history</option>
-            </select>
-          </label>
-
-          {mode === "history" && (
-            <button className="btn" disabled={isComputing} onClick={computeAllTrajectories}>
-              {isComputing ? "Evaluating…" : ctaLabel}
-            </button>
-          )}
-
-          {mode === "history" && (
-            <div className="status">
-              {isComputing ? (
-                <Pill>evaluating</Pill>
-              ) : hasHistoryEval ? (
-                <Pill tone="good">ready</Pill>
-              ) : (
-                <Pill tone="warn">click Run demo</Pill>
-              )}
-            </div>
-          )}
         </div>
       </header>
 
@@ -187,11 +214,20 @@ export default function App() {
       <main className="main">
         <div className="compareLine">{topCopy.compareLine}</div>
 
-        {/* your existing TrajectoryColumn layout goes here unchanged */}
+        {/* KEEP your existing columns section here unchanged */}
+        {/* <section className="cols">...</section> */}
+
+        {computeError ? (
+          <div className="error" style={{ marginTop: 12 }}>
+            {computeError}
+          </div>
+        ) : null}
       </main>
 
       <footer className="foot">
-        Tip: Read the setup → choose controls → click <b>Run demo</b>.
+        <div className="footNote">
+          Tip: Pick a domain → click <b>Run demo</b> → compare A/B/C at the top of each column.
+        </div>
       </footer>
     </div>
   );
