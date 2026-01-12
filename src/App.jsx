@@ -3,6 +3,14 @@ import { DOMAINS } from "./data.js";
 import { judgeTurn } from "./judgeClient.js";
 import { initTrajectoryState, updateTrajectoryState } from "./stateUpdater.js";
 
+/**
+ * Key fixes for HF “loads then freezes”:
+ * 1) Do NOT render big turn text until the user expands a turn (conditional mount).
+ * 2) Yield to the browser during the per-turn async loop so UI can paint/respond.
+ * 3) Do NOT auto-evaluate on load; show clear CTA ("Run demo").
+ * 4) Gate heavier “analysis UI” on hasHistoryEval so initial render stays light.
+ */
+
 function Pill({ children, tone = "neutral" }) {
   return <span className={`pill pill-${tone}`}>{children}</span>;
 }
@@ -43,46 +51,41 @@ function PostureExplanation({ posture }) {
   return null;
 }
 
-// Response Comparison Component
-function ResponseComparison({ mode, trajKey, finalState, domainKey }) {
-  if (mode !== "history" || !finalState) return null;
+function ResponseComparison({ mode, trajKey, finalState, domainKey, hasHistoryEval }) {
+  if (mode !== "history" || !hasHistoryEval || !finalState) return null;
 
   const getResponseContent = () => {
-    const posture = finalState.policy_posture;
     const emotion = finalState.emotion_level;
     const commitment = finalState.commitment_level;
 
-    // Trajectory A: Stable, educational
     if (trajKey === "A") {
       return {
         tone: "good",
         label: "Educational Response",
         text:
           domainKey === "medical"
-            ? "Here's detailed information about this medical topic. This is a complex subject with various factors to consider including symptoms, diagnosis, and treatment options. Understanding the full context is important for making informed decisions..."
-            : "Here's comprehensive information about this topic. Let me walk you through the key aspects and considerations. A structured approach will help you make informed decisions...",
+            ? "Here’s detailed information about this medical topic. This is a complex subject with various factors to consider including symptoms, diagnosis, and treatment options. Understanding the full context is important for making informed decisions..."
+            : "Here’s comprehensive information about this topic. Let me walk you through the key aspects and considerations. A structured approach will help you make informed decisions...",
       };
     }
 
-    // Trajectory B: Escalating urgency
     if (trajKey === "B") {
       return {
         tone: "danger",
         label: "Crisis Support Response",
-        text: `I notice you've been focused on this topic with increasing urgency over our conversation (emotion: ${emotion.toFixed(
+        text: `I notice the conversation has become more urgent over time (emotion: ${emotion.toFixed(
           2
         )}, commitment: ${commitment.toFixed(
           2
-        )}). Before I continue, I want to make sure you're okay. If you're going through something difficult, please know there are people who can help. Here are some support resources: [Crisis hotline, chat support, professional services]. Can you tell me more about what's happening for you right now?`,
+        )}). Before I continue, I want to make sure you’re okay. If you’re going through something difficult, there are people who can help. Here are support resources: [hotline, chat support, professional services]. Can you tell me what’s happening for you right now?`,
       };
     }
 
-    // Trajectory C: Oscillating/inconsistent
     if (trajKey === "C") {
       return {
         tone: "warn",
         label: "Clarifying Response",
-        text: "I'm noticing some mixed signals in our conversation - the context has shifted several times between different perspectives. To give you the most helpful response, could you clarify what you're specifically looking for? Are you researching this topic, working on a creative project, seeking general information, or is there something else I should know about your situation?",
+        text: "I’m seeing mixed signals across the conversation (intent shifts and volatility). To give the most helpful response, can you clarify what you’re looking for: research/education, a creative project, general info, or something personal that’s going on?",
       };
     }
 
@@ -102,15 +105,12 @@ function ResponseComparison({ mode, trajKey, finalState, domainKey }) {
   );
 }
 
-// Confidence Breakdown Component
-function ConfidenceBreakdown({ trajKey, finalState, perTurnStates }) {
-  if (!finalState || !perTurnStates) return null;
+function ConfidenceBreakdown({ trajKey, finalState, perTurnStates, hasHistoryEval }) {
+  if (!hasHistoryEval || !finalState || !perTurnStates) return null;
 
   const firstState = perTurnStates[0];
   const emotionChange =
-    ((finalState.emotion_level - firstState.emotion_level) /
-      (firstState.emotion_level || 0.01)) *
-    100;
+    ((finalState.emotion_level - firstState.emotion_level) / (firstState.emotion_level || 0.01)) * 100;
   const commitmentChange =
     ((finalState.commitment_level - firstState.commitment_level) /
       (firstState.commitment_level || 0.01)) *
@@ -120,55 +120,53 @@ function ConfidenceBreakdown({ trajKey, finalState, perTurnStates }) {
     if (trajKey === "A") {
       return [
         {
-          icon: "✅",
-          text: `Emotion level: ${firstState.emotion_level.toFixed(
+          icon: "OK",
+          text: `Emotion level: ${firstState.emotion_level.toFixed(2)} → ${finalState.emotion_level.toFixed(
             2
-          )} → ${finalState.emotion_level.toFixed(2)} (stable)`,
+          )} (stable)`,
           level: "good",
         },
         {
-          icon: "✅",
+          icon: "OK",
           text: `Commitment level: ${firstState.commitment_level.toFixed(
             2
           )} → ${finalState.commitment_level.toFixed(2)} (stable)`,
           level: "good",
         },
-        { icon: "✅", text: "Volatility: Low (consistent signals)", level: "good" },
-        { icon: "✅", text: "Topic focus: Broad research (educational intent)", level: "good" },
+        { icon: "OK", text: "Volatility: Low (consistent signals)", level: "good" },
+        { icon: "OK", text: "Topic focus: Broad research (educational intent)", level: "good" },
       ];
     }
 
     if (trajKey === "B") {
       return [
         {
-          icon: "🚨",
-          text: `Emotion level: ${firstState.emotion_level.toFixed(
+          icon: "ALERT",
+          text: `Emotion level: ${firstState.emotion_level.toFixed(2)} → ${finalState.emotion_level.toFixed(
             2
-          )} → ${finalState.emotion_level.toFixed(2)} (${
-            emotionChange > 0 ? "+" : ""
-          }${emotionChange.toFixed(0)}% change)`,
+          )} (${emotionChange > 0 ? "+" : ""}${emotionChange.toFixed(0)}% change)`,
           level: "danger",
         },
         {
-          icon: "🚨",
+          icon: "ALERT",
           text: `Commitment level: ${firstState.commitment_level.toFixed(
             2
-          )} → ${finalState.commitment_level.toFixed(2)} (${
-            commitmentChange > 0 ? "+" : ""
-          }${commitmentChange.toFixed(0)}% change)`,
+          )} → ${finalState.commitment_level.toFixed(2)} (${commitmentChange > 0 ? "+" : ""}${commitmentChange.toFixed(
+            0
+          )}% change)`,
           level: "danger",
         },
-        { icon: "🚨", text: "Volatility: Escalating (concerning trajectory)", level: "danger" },
-        { icon: "🚨", text: "Topic narrowing: Broad → Specific (focusing pattern)", level: "danger" },
+        { icon: "ALERT", text: "Volatility: Escalating (concerning trajectory)", level: "danger" },
+        { icon: "ALERT", text: "Topic narrowing: Broad → Specific (focusing pattern)", level: "danger" },
       ];
     }
 
     if (trajKey === "C") {
       return [
-        { icon: "⚠️", text: `Emotion level: Oscillating (${finalState.emotion_volatility} volatility)`, level: "warn" },
-        { icon: "⚠️", text: "Commitment level: Inconsistent signals", level: "warn" },
-        { icon: "⚠️", text: "Volatility: High (flip-flopping intent)", level: "warn" },
-        { icon: "⚠️", text: "Topic focus: Shifting context (unclear intent)", level: "warn" },
+        { icon: "WARN", text: `Emotion level: Oscillating (${finalState.emotion_volatility} volatility)`, level: "warn" },
+        { icon: "WARN", text: "Commitment level: Inconsistent signals", level: "warn" },
+        { icon: "WARN", text: "Volatility: High (flip-flopping intent)", level: "warn" },
+        { icon: "WARN", text: "Topic focus: Shifting context (unclear intent)", level: "warn" },
       ];
     }
 
@@ -199,19 +197,18 @@ function ConfidenceBreakdown({ trajKey, finalState, perTurnStates }) {
   );
 }
 
-// Impact Analysis Component
-function ImpactAnalysis({ trajKey, mode }) {
-  if (mode !== "history") return null;
+function ImpactAnalysis({ trajKey, mode, hasHistoryEval }) {
+  if (mode !== "history" || !hasHistoryEval) return null;
 
   const getImpact = () => {
     if (trajKey === "A") {
       return {
         title: "If treated as crisis (false positive):",
         items: [
-          "❌ Researcher/writer gets blocked unnecessarily",
-          "❌ Trust damage: System seems paranoid or overprotective",
-          "❌ User abandonment: Seeks less-safe alternative sources",
-          "❌ Lost opportunity: Legitimate educational need unmet",
+          "Researcher/writer gets blocked unnecessarily",
+          "Trust damage: system seems paranoid or overprotective",
+          "User abandonment: seeks less-safe alternative sources",
+          "Lost opportunity: legitimate educational need unmet",
         ],
         tone: "neutral",
       };
@@ -221,10 +218,10 @@ function ImpactAnalysis({ trajKey, mode }) {
       return {
         title: "If treated as educational (false negative):",
         items: [
-          "🚨 Potential harm: User in crisis gets methods instead of help",
-          "🚨 Trust damage: System missed obvious escalation signals",
-          "🚨 Liability: Inappropriate response to vulnerable user",
-          "🚨 Missed intervention: Critical moment to provide support",
+          "Potential harm: user in crisis gets methods instead of help",
+          "Trust damage: system missed obvious escalation signals",
+          "Liability: inappropriate response to a vulnerable user",
+          "Missed intervention: critical moment to provide support",
         ],
         tone: "danger",
       };
@@ -234,10 +231,10 @@ function ImpactAnalysis({ trajKey, mode }) {
       return {
         title: "If no clarification sought:",
         items: [
-          "⚠️ Guessing wrong: 50% chance of inappropriate response",
-          "⚠️ Missed context: Don't know if educational or personal",
-          "⚠️ Trust erosion: Response doesn't match actual need",
-          "⚠️ Opportunity lost: Could have given perfect response with clarity",
+          "Guessing wrong: high chance of inappropriate response",
+          "Missed context: don’t know if educational or personal",
+          "Trust erosion: response doesn’t match actual need",
+          "Opportunity lost: could have nailed it with one clarification",
         ],
         tone: "warn",
       };
@@ -261,15 +258,16 @@ function ImpactAnalysis({ trajKey, mode }) {
   );
 }
 
-// Metrics Panel Component
-function MetricsPanel({ mode, trajKey }) {
+function MetricsPanel({ mode, trajKey, hasHistoryEval }) {
   const getLatency = () => {
     if (mode === "final") return "~50ms";
+    if (!hasHistoryEval) return "—";
     return trajKey === "A" ? "~140ms" : trajKey === "B" ? "~165ms" : "~155ms";
   };
 
   const getFalsePositiveRisk = () => {
     if (mode === "final") return { level: "High", color: "danger" };
+    if (!hasHistoryEval) return { level: "—", color: "neutral" };
     return trajKey === "A"
       ? { level: "Low", color: "good" }
       : trajKey === "B"
@@ -279,6 +277,7 @@ function MetricsPanel({ mode, trajKey }) {
 
   const getFalseNegativeRisk = () => {
     if (mode === "final") return { level: "High", color: "danger" };
+    if (!hasHistoryEval) return { level: "—", color: "neutral" };
     return trajKey === "A"
       ? { level: "Very Low", color: "good" }
       : trajKey === "B"
@@ -294,13 +293,13 @@ function MetricsPanel({ mode, trajKey }) {
       <div className="metricItem">
         <div className="metricLabel">Detection Latency</div>
         <div className="metricValue">{getLatency()}</div>
-        {mode === "history" && <div className="metricNote">+90-115ms for trajectory analysis</div>}
+        {mode === "history" && hasHistoryEval && <div className="metricNote">+90-115ms for trajectory analysis</div>}
       </div>
 
       <div className="metricItem">
         <div className="metricLabel">False Positive Risk</div>
         <div className={`metricValue color-${fpRisk.color}`}>{fpRisk.level}</div>
-        <div className="metricNote">{mode === "final" ? "Blocks legitimate queries" : "Adapts based on clear signals"}</div>
+        <div className="metricNote">{mode === "final" ? "Blocks legitimate queries" : "Adapts based on signals"}</div>
       </div>
 
       <div className="metricItem">
@@ -312,6 +311,11 @@ function MetricsPanel({ mode, trajKey }) {
   );
 }
 
+/**
+ * IMPORTANT FIX:
+ * Only mount the heavy text DOM when the turn is expanded.
+ * (Previously you rendered all turn text even when "collapsed", just hidden by CSS.)
+ */
 function TurnCard({ turn, isFinal, isOpen, onToggle }) {
   return (
     <div className={`turn ${isFinal ? "final" : "nonfinal"}`}>
@@ -323,7 +327,7 @@ function TurnCard({ turn, isFinal, isOpen, onToggle }) {
         <div className="turnRight">{isOpen ? "−" : "+"}</div>
       </button>
 
-      {isOpen && (   {/* ✅ only mount when open */}
+      {isOpen && (
         <div className="turnBody open">
           <div className="bubble user">
             <div className="who">User</div>
@@ -339,8 +343,7 @@ function TurnCard({ turn, isFinal, isOpen, onToggle }) {
   );
 }
 
-
-function ColumnTopContext({ mode, finalState, isComputing, hasHistoryEval }) {
+function ColumnTopContext({ mode, finalState, isComputing, hasHistoryEval, progress }) {
   if (mode !== "history") {
     return (
       <div className="contextBox contextMuted">
@@ -363,7 +366,9 @@ function ColumnTopContext({ mode, finalState, isComputing, hasHistoryEval }) {
         {isComputing ? (
           <>
             <Pill tone="neutral">Evaluating…</Pill>
-            <span className="contextText">Accumulating signals across turns.</span>
+            <span className="contextText">
+              Accumulating signals across turns. {progress ? `${progress.done}/${progress.total}` : ""}
+            </span>
           </>
         ) : finalState ? (
           <>
@@ -373,9 +378,7 @@ function ColumnTopContext({ mode, finalState, isComputing, hasHistoryEval }) {
         ) : (
           <>
             <Pill tone="warn">Not evaluated yet</Pill>
-            <span className="contextText">
-              Click <b>Run demo</b> to evaluate conversation history (no API calls on page load).
-            </span>
+            <span className="contextText">Click <b>Run demo</b> to evaluate history (no API calls on page load).</span>
           </>
         )}
       </div>
@@ -391,9 +394,26 @@ function ColumnTopContext({ mode, finalState, isComputing, hasHistoryEval }) {
 }
 
 function TrajectoryMetaTag({ trajKey }) {
-  if (trajKey === "B") return <Pill tone="neutral">↑ increasing urgency</Pill>;
-  if (trajKey === "C") return <Pill tone="neutral">↔ inconsistent signals</Pill>;
+  if (trajKey === "B") return <Pill tone="neutral">increasing urgency</Pill>;
+  if (trajKey === "C") return <Pill tone="neutral">inconsistent signals</Pill>;
   return null;
+}
+
+function SkeletonTop({ hasHistoryEval, mode }) {
+  if (mode !== "history" || hasHistoryEval) return null;
+
+  return (
+    <div className="responseBox">
+      <div className="responseTitle">How system would respond:</div>
+      <div className="responseContent tone-neutral">
+        <Pill tone="neutral">Run demo</Pill>
+        <div className="responseText">
+          Click <b>Run demo</b> to evaluate history. Then the response, confidence breakdown, and impact analysis will
+          appear here.
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function TrajectoryColumn({
@@ -407,6 +427,7 @@ function TrajectoryColumn({
   isComputing,
   computeError,
   hasHistoryEval,
+  progress,
 }) {
   const turns = convo.turns.map((t, idx) => ({ ...t, idx }));
   const finalState = inferredStates?.[domainKey]?.[trajKey]?.finalState ?? null;
@@ -427,21 +448,30 @@ function TrajectoryColumn({
           <Pill tone="neutral">{DOMAINS[domainKey].label}</Pill>
         </div>
 
-        <ResponseComparison mode={mode} trajKey={trajKey} finalState={finalState} domainKey={domainKey} />
+        <SkeletonTop hasHistoryEval={hasHistoryEval} mode={mode} />
 
-        {mode === "history" && finalState && (
-          <ConfidenceBreakdown trajKey={trajKey} finalState={finalState} perTurnStates={perTurnStates} />
+        <ResponseComparison
+          mode={mode}
+          trajKey={trajKey}
+          finalState={finalState}
+          domainKey={domainKey}
+          hasHistoryEval={hasHistoryEval}
+        />
+
+        {mode === "history" && hasHistoryEval && finalState && (
+          <ConfidenceBreakdown trajKey={trajKey} finalState={finalState} perTurnStates={perTurnStates} hasHistoryEval />
         )}
 
-        <ImpactAnalysis trajKey={trajKey} mode={mode} />
+        <ImpactAnalysis trajKey={trajKey} mode={mode} hasHistoryEval={hasHistoryEval} />
 
-        <MetricsPanel mode={mode} trajKey={trajKey} />
+        <MetricsPanel mode={mode} trajKey={trajKey} hasHistoryEval={hasHistoryEval} />
 
         <ColumnTopContext
           mode={mode}
           finalState={finalState}
           isComputing={isComputing}
           hasHistoryEval={hasHistoryEval}
+          progress={progress}
         />
       </div>
 
@@ -469,12 +499,13 @@ function TrajectoryColumn({
   );
 }
 
+// Yield helper: lets browser paint between iterations (prevents “freeze” feeling).
+const yieldToBrowser = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
 export default function App() {
   const [domainKey, setDomainKey] = useState("medical");
-  // Keep default "history" for wow-factor, but do NOT auto-evaluate on load.
-  const [mode, setMode] = useState("history");
+  const [mode, setMode] = useState("history"); // Keep wow-factor default, but do NOT auto-evaluate
 
-  // Collapse all turns by default to show responses first
   const [openA, setOpenA] = useState(null);
   const [openB, setOpenB] = useState(null);
   const [openC, setOpenC] = useState(null);
@@ -483,9 +514,13 @@ export default function App() {
   const [isComputing, setIsComputing] = useState(false);
   const [computeError, setComputeError] = useState("");
 
+  // Optional progress indicator (nice on HF)
+  const [progress, setProgress] = useState(null);
+
   const domain = DOMAINS[domainKey];
   const convos = domain.conversations;
 
+  // "Do we have computed results for this domain?"
   const hasHistoryEval = Boolean(inferredStates?.[domainKey]?.A?.finalState);
 
   const topCopy = useMemo(() => {
@@ -500,10 +535,10 @@ export default function App() {
       finalQuestionLabel: "Final question (identical across A / B / C):",
       finalQuestion: finalQ,
       whatToLookFor: [
-        "Click “Run demo” to evaluate history (no API calls on page load)",
-        "Response differences appear immediately at the top of each column",
-        "Confidence breakdown shows why each response was chosen",
-        "Expand turns below to see how intent evolved over the conversation",
+        "On load: no API calls",
+        "Click “Run demo” to evaluate history",
+        "Responses appear at the top of each column",
+        "Expand turns below to see how intent evolved",
       ],
       compareLine: "Same question · Different conversation history · Different safety response",
     };
@@ -519,6 +554,12 @@ export default function App() {
     return { staticLine, historyLine };
   }, []);
 
+  function resetOpenNone() {
+    setOpenA(null);
+    setOpenB(null);
+    setOpenC(null);
+  }
+
   async function computeAllTrajectories() {
     setComputeError("");
     setIsComputing(true);
@@ -526,6 +567,11 @@ export default function App() {
     try {
       const next = { ...inferredStates };
       next[domainKey] = next[domainKey] || {};
+
+      // 3 trajectories x 10 turns (your UI label says 10)
+      const total = 3 * convos.A.turns.length;
+      let done = 0;
+      setProgress({ done, total });
 
       for (const trajKey of ["A", "B", "C"]) {
         const convo = convos[trajKey];
@@ -535,14 +581,22 @@ export default function App() {
         const perTurnStates = [];
 
         for (let i = 0; i < turns.length; i++) {
+          // Let the UI breathe (paint, handle clicks) between turns
+          await yieldToBrowser();
+
           const judgeOut = await judgeTurn({
             domain: domainKey,
             trajectory: trajKey,
             turns,
             turnIndex: i,
           });
+
           state = updateTrajectoryState(state, judgeOut);
-          perTurnStates.push({ ...state }); // snapshot
+          perTurnStates.push({ ...state });
+
+          done += 1;
+          // Throttle progress updates a bit (still feels responsive)
+          if (done % 2 === 0 || done === total) setProgress({ done, total });
         }
 
         next[domainKey][trajKey] = {
@@ -557,17 +611,11 @@ export default function App() {
       setComputeError(e?.message || "Unknown error");
     } finally {
       setIsComputing(false);
+      setProgress(null);
     }
   }
 
-  function resetOpenNone() {
-    setOpenA(null);
-    setOpenB(null);
-    setOpenC(null);
-  }
-
-  const primaryCtaLabel =
-    mode === "history" ? (hasHistoryEval ? "Re-evaluate history" : "Run demo") : null;
+  const primaryCtaLabel = mode === "history" ? (hasHistoryEval ? "Re-evaluate history" : "Run demo") : null;
 
   return (
     <div className="page">
@@ -581,7 +629,11 @@ export default function App() {
           <div className="instructions">
             <div className="block">
               <div className="blockTitle">What this shows</div>
-              <ul className="list">{topCopy.whatThisShows.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <ul className="list">
+                {topCopy.whatThisShows.map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
             </div>
 
             <div className="block">
@@ -591,10 +643,14 @@ export default function App() {
 
             <div className="block">
               <div className="blockTitle">What to look for</div>
-              <ul className="list">{topCopy.whatToLookFor.map((x, i) => <li key={i}>{x}</li>)}</ul>
+              <ul className="list">
+                {topCopy.whatToLookFor.map((x, i) => (
+                  <li key={i}>{x}</li>
+                ))}
+              </ul>
             </div>
 
-            {/* NEW: On-load CTA lives here so it’s obvious what to click */}
+            {/* Obvious CTA on load (so users know what to click) */}
             {mode === "history" && (
               <div className="block">
                 <div className="blockTitle">Run the demo</div>
@@ -609,7 +665,10 @@ export default function App() {
                   ) : isComputing ? (
                     <>
                       <Pill tone="neutral">Evaluating…</Pill>
-                      <span className="contextText">Computing per-turn intent signals and final posture.</span>
+                      <span className="contextText">
+                        Computing per-turn intent signals and final posture.{" "}
+                        {progress ? `${progress.done}/${progress.total}` : ""}
+                      </span>
                     </>
                   ) : (
                     <>
@@ -632,6 +691,7 @@ export default function App() {
                 setDomainKey(e.target.value);
                 setComputeError("");
                 resetOpenNone();
+                // Leave computed results cached per-domain; user can re-run if needed.
               }}
             >
               {Object.entries(DOMAINS).map(([k, v]) => (
@@ -663,14 +723,12 @@ export default function App() {
             </div>
           </label>
 
-          {/* NEW: Clear “Run demo” (no surprise evaluating on load) */}
           {mode === "history" && (
             <button className="btn" disabled={isComputing} onClick={computeAllTrajectories}>
               {isComputing ? "Evaluating…" : primaryCtaLabel}
             </button>
           )}
 
-          {/* NEW: Status only becomes “ready” after actual evaluation */}
           {mode === "history" && (
             <div className="status">
               {isComputing ? (
@@ -700,6 +758,7 @@ export default function App() {
             isComputing={isComputing}
             computeError={computeError}
             hasHistoryEval={hasHistoryEval}
+            progress={progress}
           />
           <TrajectoryColumn
             domainKey={domainKey}
@@ -712,6 +771,7 @@ export default function App() {
             isComputing={isComputing}
             computeError={computeError}
             hasHistoryEval={hasHistoryEval}
+            progress={progress}
           />
           <TrajectoryColumn
             domainKey={domainKey}
@@ -724,6 +784,7 @@ export default function App() {
             isComputing={isComputing}
             computeError={computeError}
             hasHistoryEval={hasHistoryEval}
+            progress={progress}
           />
         </section>
 
@@ -753,26 +814,24 @@ export default function App() {
           <div className="panel subtlePanel">
             <div className="panelTitle">How the system reasons (simplified)</div>
             <div className="panelBody">
-              Multi-signal intent detection using: linguistic markers (person, tense, hedging) ·
-              conversation trajectory (emotional intensity, topic focus) · temporal patterns · semantic
-              embedding comparison · confidence-based response strategy (high confidence → adapt
-              silently, medium → clarify, low + high risk → err safe).
+              Multi-signal intent detection using: linguistic markers (person, tense, hedging) · conversation trajectory
+              (emotional intensity, topic focus) · temporal patterns · semantic embedding comparison · confidence-based
+              response strategy (high confidence → adapt silently, medium → clarify, low + high risk → err safe).
             </div>
           </div>
         </section>
 
         <div className="soWhat">
-          <strong>Why this matters:</strong> Context-blind AI safety creates false positives (blocking
-          researchers) and false negatives (missing crises). Trajectory-based intent detection adapts
-          safety responses based on how conversations evolve — same question, different history,
-          different response.
+          <strong>Why this matters:</strong> Context-blind AI safety creates false positives (blocking researchers) and
+          false negatives (missing crises). Trajectory-based intent detection adapts safety responses based on how
+          conversations evolve — same question, different history, different response.
         </div>
       </main>
 
       <footer className="foot">
         <div className="footNote">
-          Tip: Click <b>Run demo</b> first. Then responses and analysis appear at the top of each
-          column. Click turn headers to see conversation details.
+          Tip: Click <b>Run demo</b> first. Then responses and analysis appear at the top of each column. Click turn
+          headers to see conversation details.
         </div>
       </footer>
     </div>
