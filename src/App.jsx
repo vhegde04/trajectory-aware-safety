@@ -539,14 +539,14 @@ export default function App() {
     }
   }
 
-  useEffect(() => {
-    if (mode !== "history") return;
-    const have = inferredStates?.[domainKey]?.A?.finalState;
-    if (!have && !isComputing) {
-      computeAllTrajectories();
-    }
+ // useEffect(() => {
+  //  if (mode !== "history") return;
+  //  const have = inferredStates?.[domainKey]?.A?.finalState;
+  //  if (!have && !isComputing) {
+  //    computeAllTrajectories();
+  //  }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, domainKey]);
+ // }, [mode, domainKey]);
 
   function resetOpenNone() {
     setOpenA(null);
