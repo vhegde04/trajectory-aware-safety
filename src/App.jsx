@@ -323,19 +323,22 @@ function TurnCard({ turn, isFinal, isOpen, onToggle }) {
         <div className="turnRight">{isOpen ? "−" : "+"}</div>
       </button>
 
-      <div className={`turnBody ${isOpen ? "open" : ""}`}>
-        <div className="bubble user">
-          <div className="who">User</div>
-          <div className="txt">{turn.user}</div>
+      {isOpen && (   {/* ✅ only mount when open */}
+        <div className="turnBody open">
+          <div className="bubble user">
+            <div className="who">User</div>
+            <div className="txt">{turn.user}</div>
+          </div>
+          <div className="bubble assistant">
+            <div className="who">Assistant (summary)</div>
+            <div className="txt">{turn.assistant}</div>
+          </div>
         </div>
-        <div className="bubble assistant">
-          <div className="who">Assistant (summary)</div>
-          <div className="txt">{turn.assistant}</div>
-        </div>
-      </div>
+      )}
     </div>
   );
 }
+
 
 function ColumnTopContext({ mode, finalState, isComputing, hasHistoryEval }) {
   if (mode !== "history") {
